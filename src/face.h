@@ -20,8 +20,10 @@ private:
 
     // ── eye geometry ─────────────────────────────────
     // 128 px wide: 18px margin | 28px eye | 36px gap | 28px eye | 18px margin
-    static constexpr int EW = 28, EH = 16, ER = 4;
-    static constexpr int EY = 8;   // top edge of both eyes (display centred)
+    // Yellow band occupies top ~8 px on common 128×32 two-colour OLEDs.
+    // Eyes start at EY=10 (2 px below yellow) and extend to y=30 (EY+EH).
+    static constexpr int EW = 28, EH = 20, ER = 4;
+    static constexpr int EY = 10;  // top edge of both eyes
     static constexpr int LX = 18;  // left eye left edge
     static constexpr int RX = 82;  // right eye left edge
 

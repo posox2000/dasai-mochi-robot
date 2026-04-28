@@ -12,22 +12,24 @@ void Face::_normalEye(int x, int y, int8_t dx) {
     _d.drawPixel(px - 1, py - 2, SSD1306_WHITE);
 }
 
-// Crescent: full circle, top half erased → U-shaped bottom arc
+// Happy: full eye + cheek-push mask (DeskBuddy style)
+// Black rect erases the lower strip; large black circle below the eye
+// creates a curved lower boundary — like round cheeks pushing up.
 void Face::_happyEye(int x, int y) {
-    int cx = x + EW / 2;
-    int cy = y + EH / 2;
-    _d.fillCircle(cx, cy, EW / 2, SSD1306_WHITE);
-    // Erase top half, leaving the bottom crescent
-    _d.fillRect(x - 1, y - 1, EW + 2, EH / 2 + 1, SSD1306_BLACK);
+    _d.fillRoundRect(x, y, EW, EH, ER, SSD1306_WHITE);
+    int px = x + EW / 2, py = y + EH / 2;
+    _d.fillCircle(px, py, 4, SSD1306_BLACK);
+    _d.drawPixel(px - 1, py - 2, SSD1306_WHITE);
+    // Cheek-push mask: erase bottom ~40% + curved circle boundary
+    _d.fillRect(x, y + EH - 6, EW, 8, SSD1306_BLACK);
+    _d.fillCircle(px, y + EH + 5, EW / 2 + 3, SSD1306_BLACK);
 }
 
-// Full droop: normal eye with bottom 2/3 erased → barely-open lid
+// Sleepy: full eye + heavy upper-lid mask (DeskBuddy style)
+// Black rect from top erases top half+2 → pupil peeks out at bottom.
 void Face::_sleepyEye(int x, int y) {
     _d.fillRoundRect(x, y, EW, EH, ER, SSD1306_WHITE);
-    // Erase bottom 2/3
-    _d.fillRect(x, y + EH / 3, EW, EH - EH / 3, SSD1306_BLACK);
-    // Lower lid line
-    _d.drawLine(x + 2, y + EH / 3, x + EW - 3, y + EH / 3, SSD1306_WHITE);
+    _d.fillRect(x, y, EW, EH / 2 + 2, SSD1306_BLACK);
 }
 
 // Full circle with tiny pupil and glint
@@ -60,8 +62,8 @@ void Face::drawHappy() {
     _d.clearDisplay();
     _happyEye(LX, EY);
     _happyEye(RX, EY);
-    // Blush — three dots beside each eye
-    int by = EY + EH + 3;
+    // Blush — three dots beside each eye, kept within display bounds
+    int by = EY + EH - 3;   // inside lower portion of eye area
     _d.drawPixel(LX - 5, by,     SSD1306_WHITE);
     _d.drawPixel(LX - 4, by + 1, SSD1306_WHITE);
     _d.drawPixel(LX - 3, by,     SSD1306_WHITE);
@@ -75,12 +77,12 @@ void Face::drawSleepy() {
     _d.clearDisplay();
     _sleepyEye(LX, EY);
     _sleepyEye(RX, EY);
-    // Static zzz in top-right corner
+    // zzz in right margin (x>RX+EW=110), below the yellow band
     _d.setTextSize(1);
     _d.setTextColor(SSD1306_WHITE);
-    _d.setCursor(108,  2); _d.print("z");
-    _d.setCursor(114, 10); _d.print("z");
-    _d.setCursor(120,  2); _d.print("z");
+    _d.setCursor(112, 11); _d.print("z");
+    _d.setCursor(118, 18); _d.print("z");
+    _d.setCursor(112, 24); _d.print("z");
     _d.display();
 }
 
