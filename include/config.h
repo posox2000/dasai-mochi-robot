@@ -30,4 +30,5 @@
 #define LOOK_INTERVAL_MIN     8000UL
 #define LOOK_INTERVAL_MAX    20000UL
 #define LOOK_DURATION         1000UL
+#define AUTO_WAKE_INTERVAL  180000UL   // sleepy → surprised every 3 min
 #define RENDER_INTERVAL         50UL   // ~20 fps

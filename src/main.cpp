@@ -113,8 +113,10 @@ void loop() {
             break;
 
         case SLEEPY:
-            if (justTouched)
+            if (justTouched || now - stateStart >= AUTO_WAKE_INTERVAL) {
+                lastTouch = now;   // stay awake for a full SLEEPY_TIMEOUT after waking
                 setState(SURPRISED);
+            }
             break;
 
         case SURPRISED:
