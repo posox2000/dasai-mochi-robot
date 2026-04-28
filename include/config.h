@@ -5,7 +5,15 @@
 #define PIN_SCL  35
 
 // ── TTP223 capacitive touch — active HIGH ─────────────
-#define PIN_TOUCH 12
+#define PIN_TOUCH     12
+#define LONG_PRESS_MS 2000UL   // hold ≥ 2 s to cycle volume
+
+// ── Buzzer (passive, driven via LEDC PWM) ─────────────
+// YMD-12095 is rated 5 V; direct 3.3 V GPIO drive works at lower volume.
+// For full volume use an NPN transistor (e.g. 2N2222) between GPIO and buzzer.
+#define PIN_BUZZER      16
+#define BUZZER_CHANNEL   0     // LEDC channel (0–7 available)
+#define DEFAULT_VOLUME   2     // 0=mute … 4=max
 
 // ── TP4056 charge-status LEDs — active LOW ────────────
 // CAUTION: these LED pins can float to VBAT (~4.2 V) when

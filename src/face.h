@@ -15,6 +15,11 @@ public:
     void drawSurprised();  // wide-open O_O eyes
     void drawCharging();   // battery fill animation
 
+    // Draws 4 graduated volume bars in the yellow strip (y=0–7).
+    // Call after draw*() to overlay without clearing the face.
+    // level: 0=mute, 1–4 filled bars.
+    void overlayVolumeBar(uint8_t level);
+
 private:
     Adafruit_SSD1306& _d;
 

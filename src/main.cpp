@@ -4,11 +4,13 @@
 #include <Adafruit_SSD1306.h>
 #include "config.h"
 #include "face.h"
+#include "buzzer.h"
 
 // ── Globals ───────────────────────────────────────────
 
 Adafruit_SSD1306 oled(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
-Face face(oled);
+Face   face(oled);
+Buzzer buzzer(PIN_BUZZER);
 
 enum State : uint8_t { IDLE, HAPPY, SLEEPY, SURPRISED, CHARGING };
 
@@ -30,8 +32,10 @@ int8_t        lookDx   = 0;
 // Render throttle
 unsigned long lastRender = 0;
 
-// Edge-detect for touch
-bool prevTouched = false;
+// Touch tracking (release-edge for long/short press detection)
+bool          prevTouched    = false;
+unsigned long touchStart     = 0;
+unsigned long volumeHintEnd  = 0;   // show volume bar until this timestamp
 
 // ── Helpers ───────────────────────────────────────────
 
@@ -53,11 +57,12 @@ void setup() {
     Wire.begin(PIN_SDA, PIN_SCL);
 
     if (!oled.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR)) {
-        Serial.println(F("SSD1306 not found — check wiring"));
-        for (;;) delay(500);
+        for (;;) delay(500);   // halt — check wiring
     }
     oled.clearDisplay();
     oled.display();
+
+    buzzer.begin();
 
     pinMode(PIN_TOUCH, INPUT);
     if (PIN_CHRG  != -1) pinMode(PIN_CHRG,  INPUT_PULLUP);
@@ -66,10 +71,9 @@ void setup() {
     randomSeed(esp_random());
 
     unsigned long now = millis();
-    lastTouch  = now;
-    nextBlink  = now + random(BLINK_MIN,          BLINK_MAX);
-    nextLook   = now + random(LOOK_INTERVAL_MIN, LOOK_INTERVAL_MAX);
-
+    lastTouch = now;
+    nextBlink = now + random(BLINK_MIN,         BLINK_MAX);
+    nextLook  = now + random(LOOK_INTERVAL_MIN, LOOK_INTERVAL_MAX);
 }
 
 // ── Main loop ─────────────────────────────────────────
@@ -82,7 +86,7 @@ void loop() {
     if (charging && state != CHARGING) {
         setState(CHARGING);
     } else if (!charging && state == CHARGING) {
-        lastTouch = now;   // prevent falling straight into sleepy
+        lastTouch = now;
         setState(IDLE);
     }
 
@@ -92,19 +96,35 @@ void loop() {
         return;
     }
 
-    // ── Touch edge detection ──────────────────────────
-    bool touched     = (digitalRead(PIN_TOUCH) == HIGH);
-    bool justTouched = touched && !prevTouched;
-    prevTouched      = touched;
-    if (touched) lastTouch = now;
+    // ── Touch: release-edge detection ─────────────────
+    bool touched      = (digitalRead(PIN_TOUCH) == HIGH);
+    bool justPressed  = touched && !prevTouched;
+    bool justReleased = !touched && prevTouched;
+    prevTouched       = touched;
+
+    if (justPressed) touchStart = now;
+    if (touched)     lastTouch  = now;
+
+    bool longPress  = justReleased && (now - touchStart >= LONG_PRESS_MS);
+    bool shortPress = justReleased && (now - touchStart <  LONG_PRESS_MS);
+
+    // ── Long press: cycle volume (works in any state) ─
+    if (longPress) {
+        buzzer.cycleVolume();
+        buzzer.playVolumeBeep();
+        volumeHintEnd = now + 2000;
+    }
 
     // ── State transitions ─────────────────────────────
     switch (state) {
         case IDLE:
-            if (justTouched)
+            if (shortPress) {
+                buzzer.playHappy();
                 setState(HAPPY);
-            else if (now - lastTouch > SLEEPY_TIMEOUT)
+            } else if (now - lastTouch > SLEEPY_TIMEOUT) {
+                buzzer.playSleep();
                 setState(SLEEPY);
+            }
             break;
 
         case HAPPY:
@@ -113,8 +133,9 @@ void loop() {
             break;
 
         case SLEEPY:
-            if (justTouched || now - stateStart >= AUTO_WAKE_INTERVAL) {
-                lastTouch = now;   // stay awake for a full SLEEPY_TIMEOUT after waking
+            if (shortPress || now - stateStart >= AUTO_WAKE_INTERVAL) {
+                lastTouch = now;
+                buzzer.playWake();
                 setState(SURPRISED);
             }
             break;
@@ -161,4 +182,8 @@ void loop() {
         case SURPRISED: face.drawSurprised(); break;
         default:        break;
     }
+
+    // Volume bar overlay — drawn on top of current face for 2 s after change
+    if (now < volumeHintEnd)
+        face.overlayVolumeBar(buzzer.volume());
 }

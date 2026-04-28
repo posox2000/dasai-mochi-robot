@@ -93,6 +93,21 @@ void Face::drawSurprised() {
     _d.display();
 }
 
+void Face::overlayVolumeBar(uint8_t level) {
+    // 4 bars of increasing height drawn in the yellow strip (y=0–7).
+    // Bars to the left of both eyes; all bars outlined, filled up to 'level'.
+    static const int8_t BX[] = { 4, 12, 20, 28 };
+    static const int8_t BH[] = { 2,  4,  6,  7 };
+    for (uint8_t i = 0; i < 4; i++) {
+        int by = 7 - BH[i];
+        if (i < level)
+            _d.fillRect(BX[i], by, 5, BH[i], SSD1306_WHITE);
+        else
+            _d.drawRect(BX[i], by, 5, BH[i], SSD1306_WHITE);
+    }
+    _d.display();
+}
+
 void Face::drawCharging() {
     _d.clearDisplay();
     _d.setTextSize(1);

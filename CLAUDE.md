@@ -20,6 +20,7 @@ The ESP32-S2 Mini uses USB CDC (not UART), so the port is typically `/dev/tty.us
 | OLED SDA | GPIO 33 | I2C, 0x3C |
 | OLED SCL | GPIO 35 | I2C |
 | TTP223 OUT | GPIO 12 | Digital active-HIGH |
+| Buzzer+ | GPIO 16 | LEDC PWM, passive buzzer |
 | TP4056 CHRG | — | Disabled (see below) |
 | TP4056 STDBY | — | Disabled (see below) |
 
@@ -36,6 +37,13 @@ GPIO 35 (SCL) ─────────── SCL
 3V3  ──────────────────── VCC
 GND  ──────────────────── GND
 GPIO 12 ────────────────── OUT
+
+                           YMD-12095 Buzzer (passive, 5 V)
+                           ────────────────────────────────
+GPIO 16 ────────────────── + (direct 3.3 V works, lower volume)
+GND  ──────────────────── −
+For full volume: add NPN transistor (e.g. 2N2222):
+  GPIO 16 → 1 kΩ → Base; Collector → Buzzer+; Emitter → GND; 5V → Buzzer−
 
                            TP4056
                            ──────
@@ -56,27 +64,44 @@ All configuration (pins, I2C address, timing constants) lives in `include/config
 
 ### State machine (`src/main.cpp`)
 
-`loop()` runs a single flat state machine at ~20 fps (`RENDER_INTERVAL 50 ms`). States are an enum: `IDLE → HAPPY → IDLE`, `IDLE → SLEEPY → SURPRISED → HAPPY`. `CHARGING` overrides all states when `PIN_CHRG` is active-LOW.
+`loop()` runs a single flat state machine at ~20 fps (`RENDER_INTERVAL 50 ms`). States: `IDLE → HAPPY → IDLE`, `IDLE → SLEEPY → SURPRISED → HAPPY`. `CHARGING` overrides all states when `PIN_CHRG` is active-LOW. `SLEEPY` also auto-wakes via `AUTO_WAKE_INTERVAL` (3 min) using `stateStart`.
 
 Key loop flow:
-1. Check charging pin (highest priority, can pre-empt any state).
-2. Edge-detect touch (`justTouched = touched && !prevTouched`).
-3. Evaluate state transitions (one switch/case, no nested logic).
-4. Throttle render to `RENDER_INTERVAL`; only the render block calls `Face::draw*()`.
+1. Check charging pin (highest priority).
+2. Detect touch release-edge: `justReleased && duration < LONG_PRESS_MS` = short press; `≥ LONG_PRESS_MS` = long press.
+3. Long press cycles buzzer volume and shows a 2 s `overlayVolumeBar` in the yellow strip.
+4. State transitions use short press only.
+5. Throttle render to `RENDER_INTERVAL`; only the render block calls `Face::draw*()`.
 
 `setState()` resets `stateStart`, `inBlink`, `inLook`, `lookDx` — always use it instead of setting `state` directly.
 
 ### Face renderer (`src/face.h` / `src/face.cpp`)
 
-`Face` wraps `Adafruit_SSD1306` and exposes one method per expression. Each method calls `clearDisplay()` + `display()` internally, so callers don't touch the display object directly.
+`Face` wraps `Adafruit_SSD1306` and exposes one method per expression. Each `draw*()` calls `clearDisplay()` + `display()` internally.
 
-Eye geometry is encoded as `static constexpr` members: `LX=18`, `RX=82`, `EW=28`, `EH=16`, `EY=8`. This yields symmetric 18 px margins and a 36 px centre gap on a 128 px canvas. Adjust these constants to reposition or resize the eyes.
+Eye geometry (`static constexpr`): `LX=18`, `RX=82`, `EW=28`, `EH=20`, `EY=10`. Eyes span y=10–30, sitting below the yellow band (top ~8 px) and reaching near the display bottom. Adjust these constants to reposition or resize eyes.
 
-Private primitives (`_normalEye`, `_happyEye`, `_sleepyEye`, `_surprisedEye`) draw a single eye and are composed by the public `draw*()` methods. `_happyEye` uses a filled parabola (`4·t·(1−t)·height`) to produce a `^` arch shape column-by-column.
+Eye styles use a **draw-then-mask** approach (DeskBuddy-inspired): draw the full rounded-rect eye with pupil, then apply black rectangles/circles on top to shape expressions. `_happyEye` uses a cheek-push circle mask on the bottom; `_sleepyEye` erases the top half with a rect.
+
+`overlayVolumeBar(level)` draws 4 graduated bars in y=0–7 (yellow strip) and calls `display()` — use it after any `draw*()` call to overlay without clearing.
+
+### Buzzer (`src/buzzer.h` / `src/buzzer.cpp`)
+
+`Buzzer` drives a passive buzzer via ESP32 LEDC PWM on `PIN_BUZZER`. Volume levels 0–4 map to duty cycles `{0, 6, 20, 55, 128}` (8-bit). All sound effects are short blocking calls (≤ 300 ms). `cycleVolume()` advances 0→1→2→3→4→0.
+
+| Method | Trigger | Notes |
+|--------|---------|-------|
+| `playHappy()` | Short tap in IDLE | 1200 Hz 70 ms → 1600 Hz 90 ms (ascending chirp) |
+| `playWake()` | Touch or auto-wake from SLEEPY | 700 Hz 60 ms → 1050 Hz 80 ms (soft ascending) |
+| `playSleep()` | IDLE → SLEEPY timeout | 950 Hz 110 ms → 620 Hz 140 ms (descending drowsy) |
+| `playSurprised()` | SLEEPY → SURPRISED | 480 Hz 45 ms → 960 Hz 55 ms (low-high stab) |
+| `playVolumeBeep()` | Long-press volume cycle | 1000 Hz 55 ms (single confirm tone) |
+
+To add a new sound: add a `playFoo()` method that chains `_note(freq, ms)` calls with `delay()` gaps. Keep total duration under ~300 ms to avoid stalling the render loop.
 
 ### Adding a new expression
 
 1. Add a private `_fooEye(int x, int y)` in `face.h` / `face.cpp`.
 2. Add a public `drawFoo()` that calls `clearDisplay()`, both eye primitives, then `display()`.
 3. Add a `FOO` value to the `State` enum in `main.cpp`.
-4. Add transition logic in the state-machine switch and a `face.drawFoo()` call in the render switch.
+4. Add transition logic in the state-machine switch, a sound call on `buzzer`, and a `face.drawFoo()` call in the render switch.
