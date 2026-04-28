@@ -12,20 +12,22 @@ void Face::_normalEye(int x, int y, int8_t dx) {
     _d.drawPixel(px - 1, py - 2, SSD1306_WHITE);
 }
 
-// ^ filled-arch eye (happy squint): parabola peak at centre
+// Crescent: full circle, top half erased → U-shaped bottom arc
 void Face::_happyEye(int x, int y) {
-    for (int i = 0; i < EW; i++) {
-        float t    = (float)i / (EW - 1);           // 0→1
-        int   archH = (int)(4.0f * t * (1.0f - t) * (EH - 2));
-        int   topY  = y + EH - 1 - archH;
-        _d.drawLine(x + i, topY, x + i, y + EH - 1, SSD1306_WHITE);
-    }
+    int cx = x + EW / 2;
+    int cy = y + EH / 2;
+    _d.fillCircle(cx, cy, EW / 2, SSD1306_WHITE);
+    // Erase top half, leaving the bottom crescent
+    _d.fillRect(x - 1, y - 1, EW + 2, EH / 2 + 1, SSD1306_BLACK);
 }
 
-// Top half filled + droopy lower lid line
+// Full droop: normal eye with bottom 2/3 erased → barely-open lid
 void Face::_sleepyEye(int x, int y) {
-    _d.fillRoundRect(x, y, EW, EH / 2 + 2, ER, SSD1306_WHITE);
-    _d.drawLine(x + 3, y + EH / 2 + 3, x + EW - 4, y + EH / 2 + 3, SSD1306_WHITE);
+    _d.fillRoundRect(x, y, EW, EH, ER, SSD1306_WHITE);
+    // Erase bottom 2/3
+    _d.fillRect(x, y + EH / 3, EW, EH - EH / 3, SSD1306_BLACK);
+    // Lower lid line
+    _d.drawLine(x + 2, y + EH / 3, x + EW - 3, y + EH / 3, SSD1306_WHITE);
 }
 
 // Full circle with tiny pupil and glint
