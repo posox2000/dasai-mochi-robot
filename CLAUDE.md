@@ -58,50 +58,61 @@ TP4056 OUT+ ────────────── ESP32-S2 Mini 5V/BAT
 
 **IDE false positives:** Clang/IntelliSense reports `Arduino.h not found` and undeclared identifiers (`Serial`, `LOW`, etc.) because PlatformIO headers are not on the system include path. These are harmless — `pio run` resolves them correctly.
 
+## WiFi & Clock Setup
+
+On first boot (or holding touch at power-on) the robot opens a WiFi AP named **`DasaiMochi-Config`** (no password). Connect with any device and a captive portal opens automatically — enter your SSID, password, and UTC offset. Settings are saved to NVS and survive reboots.
+
+Time (`HH:MM`) is displayed in the yellow strip once NTP syncs. The clock re-syncs every hour silently in the background (`NTP_SYNC_MS`). If WiFi is unavailable the robot runs normally without the clock.
+
 ## Architecture
 
-All configuration (pins, I2C address, timing constants) lives in `include/config.h`. Change hardware layout there only.
+All configuration (pins, I2C address, timing constants, AP name, NTP server) lives in `include/config.h`. Change hardware layout there only.
 
 ### State machine (`src/main.cpp`)
 
-`loop()` runs a single flat state machine at ~20 fps (`RENDER_INTERVAL 50 ms`). States: `IDLE → HAPPY → IDLE`, `IDLE → SLEEPY → SURPRISED → HAPPY`. `CHARGING` overrides all states when `PIN_CHRG` is active-LOW. `SLEEPY` also auto-wakes via `AUTO_WAKE_INTERVAL` (3 min) using `stateStart`.
+`loop()` runs a single flat state machine at ~20 fps (`RENDER_INTERVAL 50 ms`). States: `IDLE → HAPPY → IDLE`, `IDLE → SLEEPY → SURPRISED → HAPPY`. `CHARGING` overrides all states when `PIN_CHRG` is active-LOW. `SLEEPY` also auto-wakes via `AUTO_WAKE_INTERVAL` (5 min) using `stateStart`.
 
 Key loop flow:
-1. Check charging pin (highest priority).
-2. Detect touch release-edge: `justReleased && duration < LONG_PRESS_MS` = short press; `≥ LONG_PRESS_MS` = long press.
-3. Long press cycles buzzer volume and shows a 2 s `overlayVolumeBar` in the yellow strip.
-4. State transitions use short press only.
-5. Throttle render to `RENDER_INTERVAL`; only the render block calls `Face::draw*()`.
+1. `clk.update()` — hourly NTP re-sync (non-blocking after first sync).
+2. Check charging pin (highest priority).
+3. Detect touch release-edge: `duration < LONG_PRESS_MS` = short press; `≥ LONG_PRESS_MS` = long press.
+4. Long press cycles buzzer volume and shows a 2 s volume hint in the yellow strip.
+5. State transitions use short press only.
+6. Throttle render to `RENDER_INTERVAL`; draw face → call `overlayStatusBar()` → call `flush()` once per frame.
 
 `setState()` resets `stateStart`, `inBlink`, `inLook`, `lookDx` — always use it instead of setting `state` directly.
 
 ### Face renderer (`src/face.h` / `src/face.cpp`)
 
-`Face` wraps `Adafruit_SSD1306` and exposes one method per expression. Each `draw*()` calls `clearDisplay()` + `display()` internally.
+`Face` wraps `Adafruit_SSD1306`. All `draw*()` methods write to the framebuffer only — no `display()` call. Call `face.flush()` once after all drawing to send one I2C transfer per frame.
 
-Eye geometry (`static constexpr`): `LX=18`, `RX=82`, `EW=28`, `EH=20`, `EY=10`. Eyes span y=10–30, sitting below the yellow band (top ~8 px) and reaching near the display bottom. Adjust these constants to reposition or resize eyes.
+Eye geometry (`static constexpr`): `LX=18`, `RX=82`, `EW=28`, `EH=20`, `EY=10`. Eyes span y=10–30, sitting below the yellow band. Adjust these constants to reposition or resize eyes.
 
-Eye styles use a **draw-then-mask** approach (DeskBuddy-inspired): draw the full rounded-rect eye with pupil, then apply black rectangles/circles on top to shape expressions. `_happyEye` uses a cheek-push circle mask on the bottom; `_sleepyEye` erases the top half with a rect.
+Eye styles use a **draw-then-mask** approach (DeskBuddy-inspired): draw the full rounded-rect eye with pupil, then apply black rects/circles on top. `_happyEye` uses a cheek-push circle mask; `_sleepyEye` erases the top half with a rect.
 
-`overlayVolumeBar(level)` draws 4 graduated bars in y=0–7 (yellow strip) and calls `display()` — use it after any `draw*()` call to overlay without clearing.
+`overlayStatusBar(timeStr, volLevel)` draws into the yellow strip (y=0–7): clock `HH:MM` at x=2 (left) and 4 graduated volume bars at x=90–119 (right). Pass `nullptr` / `-1` to skip either element. Call before `flush()`.
 
 ### Buzzer (`src/buzzer.h` / `src/buzzer.cpp`)
 
 `Buzzer` drives a passive buzzer via ESP32 LEDC PWM on `PIN_BUZZER`. Volume levels 0–4 map to duty cycles `{0, 6, 20, 55, 128}` (8-bit). All sound effects are short blocking calls (≤ 300 ms). `cycleVolume()` advances 0→1→2→3→4→0.
 
-| Method | Trigger | Notes |
-|--------|---------|-------|
-| `playHappy()` | Short tap in IDLE | 1200 Hz 70 ms → 1600 Hz 90 ms (ascending chirp) |
-| `playWake()` | Touch or auto-wake from SLEEPY | 700 Hz 60 ms → 1050 Hz 80 ms (soft ascending) |
-| `playSleep()` | IDLE → SLEEPY timeout | 950 Hz 110 ms → 620 Hz 140 ms (descending drowsy) |
-| `playSurprised()` | SLEEPY → SURPRISED | 480 Hz 45 ms → 960 Hz 55 ms (low-high stab) |
-| `playVolumeBeep()` | Long-press volume cycle | 1000 Hz 55 ms (single confirm tone) |
+| Method | Trigger | Tones (freq Hz / duration ms) |
+|--------|---------|-------------------------------|
+| `playHappy()` | Short tap in IDLE | 1000/60 → 1300/60 → 1700/90 (ascending chirp) |
+| `playWake()` | Touch or auto-wake from SLEEPY | 600/55 → 900/55 → 1200/80 (soft ascending) |
+| `playSleep()` | IDLE → SLEEPY timeout | 900/90 → 700/110 → 500/140 (descending drowsy) |
+| `playSurprised()` | SLEEPY → SURPRISED | 400/40 → 800/45 → 1300/65 (low-high stab) |
+| `playVolumeBeep()` | Long-press volume cycle | 1000/55 (single confirm tone) |
 
 To add a new sound: add a `playFoo()` method that chains `_note(freq, ms)` calls with `delay()` gaps. Keep total duration under ~300 ms to avoid stalling the render loop.
+
+### Clock (`src/clock.h` / `src/clock.cpp`)
+
+`ClockManager::begin(defaultTz, forcePortal)` blocks while WiFiManager runs (auto-connect or captive portal). After WiFi connects it calls `configTime()` and waits up to 5 s for the first NTP sync. Timezone (hours, `-12..+14`) is stored in NVS namespace `"mochi"` key `"tz"` via `Preferences`. `update()` re-syncs every `NTP_SYNC_MS` without blocking (skips the wait loop on subsequent syncs). `timeStr(char[6])` returns `"HH:MM"` or `"--:--"`.
 
 ### Adding a new expression
 
 1. Add a private `_fooEye(int x, int y)` in `face.h` / `face.cpp`.
-2. Add a public `drawFoo()` that calls `clearDisplay()`, both eye primitives, then `display()`.
+2. Add a public `drawFoo()` that calls `clearDisplay()` + both eye primitives (no `display()` call).
 3. Add a `FOO` value to the `State` enum in `main.cpp`.
-4. Add transition logic in the state-machine switch, a sound call on `buzzer`, and a `face.drawFoo()` call in the render switch.
+4. Add transition logic in the state-machine switch, a sound call on `buzzer`, and a `face.drawFoo()` call in the render switch (before `overlayStatusBar` + `flush()`).

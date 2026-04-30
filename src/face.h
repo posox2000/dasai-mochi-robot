@@ -2,23 +2,25 @@
 #include <Adafruit_SSD1306.h>
 
 // Draws robot face expressions on a 128×32 SSD1306 display.
-// Twin 28×16 rounded-rect eyes, vertically centred.
+// All draw*() methods write to the framebuffer only.
+// Call flush() once after all drawing to push to the display.
 class Face {
 public:
     explicit Face(Adafruit_SSD1306& d) : _d(d) {}
 
     // blink=true draws closed-eye lines; lookDx shifts pupils left/right
     void drawNormal(bool blink, int8_t lookDx);
+    void drawHappy();
+    void drawSleepy();
+    void drawSurprised();
+    void drawCharging();
 
-    void drawHappy();      // ^ arch eyes with blush dots
-    void drawSleepy();     // half-closed eyes + zzz
-    void drawSurprised();  // wide-open O_O eyes
-    void drawCharging();   // battery fill animation
+    // Yellow strip overlay (y=0–7): "HH:MM  dd-Mmm-yyyy" on left, volume bars on right.
+    // Pass nullptr / -1 to skip any element. Call before flush().
+    void overlayStatusBar(const char* timeStr, const char* dateStr, int8_t volLevel);
 
-    // Draws 4 graduated volume bars in the yellow strip (y=0–7).
-    // Call after draw*() to overlay without clearing the face.
-    // level: 0=mute, 1–4 filled bars.
-    void overlayVolumeBar(uint8_t level);
+    // Sends the framebuffer to the display via I2C. Call once per frame.
+    void flush();
 
 private:
     Adafruit_SSD1306& _d;

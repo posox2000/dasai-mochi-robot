@@ -35,27 +35,35 @@ void Buzzer::_note(uint32_t freq, uint32_t ms) {
 // ── Sound effects ─────────────────────────────────────
 
 void Buzzer::playHappy() {
-    _note(1200, 70);
-    if (_vol) delay(25);
-    _note(1600, 90);
+    _note(1000, 60);
+    if (_vol) delay(20);
+    _note(1300, 60);
+    if (_vol) delay(20);
+    _note(1700, 90);
 }
 
 void Buzzer::playWake() {
-    _note(700, 60);
-    if (_vol) delay(30);
-    _note(1050, 80);
+    _note(600, 55);
+    if (_vol) delay(25);
+    _note(900, 55);
+    if (_vol) delay(25);
+    _note(1200, 80);
 }
 
 void Buzzer::playSleep() {
-    _note(950, 110);
-    if (_vol) delay(25);
-    _note(620, 140);
+    _note(900, 90);
+    if (_vol) delay(20);
+    _note(700, 110);
+    if (_vol) delay(20);
+    _note(500, 140);
 }
 
 void Buzzer::playSurprised() {
-    _note(480, 45);
+    _note(400, 40);
     if (_vol) delay(15);
-    _note(960, 55);
+    _note(800, 45);
+    if (_vol) delay(15);
+    _note(1300, 65);
 }
 
 void Buzzer::playVolumeBeep() {
